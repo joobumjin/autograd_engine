@@ -1,8 +1,10 @@
 from abc import abstractmethod
 from collections import defaultdict
-from typing import Union, Dict, List, Tuple, Any, Optional
+from typing import Union, Dict, List, Tuple, Optional
 
-from beras.core import Diffable, Tensor, Callable
+from autograd.core import Diffable, Tensor
+from autograd.losses import Loss
+from autograd.metrics import Metric
 import numpy as np
 import wandb
 
@@ -58,7 +60,6 @@ class Model(Diffable):
 
     def __call__(self, *args, **kwargs):
         """
-        NOTE: DO NOT CHANGE
         Override Diffable call so that we don't actually have to
         implement backwards for the model
         And instead implicitly call backwards down the model stack
@@ -75,14 +76,17 @@ class Model(Diffable):
             params += layer.parameters
         return params
 
-    def compile(self, optimizer, loss_fn: Diffable, acc_fn: Callable) -> None:
+    def compile(self, optimizer, loss_fn: Loss, acc_fn: Metric) -> None:
         """
         "Compile" the model by taking in the optimizers, loss, and accuracy functions.
         
         Note: The optimizer should already be initialized with the model's parameters.
         
-        :param optimizer: Optimizer instance (already initialized with parameters)
-        :param loss_fn: Loss function
+        Parameters
+        ----------
+        optimizer : autograd.Optimizer 
+            optimizer instance (already initialized with parameters)
+        loss_fn : autograd.Loss
         :param acc_fn: Accuracy function
         """
         self.optimizer      = optimizer
@@ -137,6 +141,7 @@ class Model(Diffable):
         return agg_metrics, np.reshape(predictions, (-1,))
 
     def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
+        """Just a placeholder as a Diffable - the handle all the backwards"""
         pass
     
     def forward(self, inputs: Tensor) -> Tensor:
@@ -174,10 +179,18 @@ class Sequential(Model):
         4. loss.backward() triggers backpropagation (populates .grad attributes)
         5. Optimizer.step() updates parameters using their .grad values
         
-        :param x: input batch
-        :param y: label batch
-        :param training: whether to update weights
-        :return: metrics dict, or (metrics dict, predictions) if not training
+        Parameters
+        ----------
+        x : Tensor
+            input batch
+        y : Tensor
+            label batch
+        training : bool
+            whether to update weights
+        
+        Returns
+        ----------
+        metrics dict, or (metrics dict, predictions) if not training
         """
         # Convert to Tensors if needed
         if not isinstance(x, Tensor):
@@ -192,7 +205,6 @@ class Sequential(Model):
             # Forward pass
             pred = self.forward(x)
             loss = self.compiled_loss(pred, y)
-            print(f"Loss: {type(loss)}")
 
             # Backward pass - this populates .grad for all parameters
             loss.backward()

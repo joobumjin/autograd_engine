@@ -19,6 +19,11 @@ class Optimizer:
 
 
 class BasicOptimizer(Optimizer):
+
+    """
+    Just a simple SGD optimizer
+    param -= lr * grad
+    """
     
     def __init__(self, parameters: List[Tensor], learning_rate: float):
         super().__init__(parameters, learning_rate)
@@ -33,6 +38,11 @@ class BasicOptimizer(Optimizer):
 
 
 class RMSProp(Optimizer):    
+
+    """
+    RMS optimizer
+    Calculates a velocity to adjust learning speed
+    """
 
     def __init__(self, parameters: List[Tensor], learning_rate: float, beta: float = 0.9, epsilon: float = 1e-6):
         super().__init__(parameters, learning_rate)
@@ -52,6 +62,11 @@ class RMSProp(Optimizer):
                 param -= self.learning_rate * param.grad / (np.sqrt(self.v[i]) + self.epsilon)
 
 class Adam(Optimizer):
+
+    """
+    Adam optimizer
+    Momentum based parameter updates
+    """
     
     def __init__(
             self, 

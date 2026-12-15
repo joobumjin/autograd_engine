@@ -8,25 +8,21 @@ from collections import defaultdict
 
 class Tensor(np.ndarray):
 
-    '''
-    Subclassing numpy arrays is a bit weird:
+    """
+    Subclassing NumPy arrays is funky:
     https://numpy.org/doc/stable/user/basics.subclassing.html
-
-    Just assume that the attributes referred to in __new__/__array_finalize__ 
-    will be accessible in a Tensor when a new Tensor object is created.  
-    '''
+    """
 
     requires_grad = True  ## Class variable; accessible by Tensor.requires_grad
     debug_print = False
 
     def __new__(cls, input_array, name: Optional[str] = None):
 
-        # Task 1: input the data to construct the object
         obj = np.asarray(input_array).view(cls)
-        obj.grad_fn = None              ## Backward starts as None, gets assigned later
+        obj.grad_fn = None              ## Gradient computation fn starts as None, gets assigned later
         obj.grad = None                 ## Gradient starts as None, gets computed later
         obj.requires_grad = True        ## By default, we'll want to compute gradient for new tensors
-        obj.to = lambda x: obj          ## We don't handle special device support (i.e. cpu vs gpu/cuda)
+        obj.to = lambda x: obj          ## We don't handle special device support... yet
         obj.name = name
         return obj
 
@@ -163,13 +159,17 @@ class Diffable(Callable, Weighted, ABC):
         named_args = {argnames[i] : args[i] for i in range(len(args))}
         ins = {**named_args, **kwargs}
         inputs = list(ins.values())
+        inputs = [Tensor(inp) if isinstance(inp, np.ndarray) and not hasattr(inp, "grad_fn") else inp for inp in inputs]
 
         layer_output = self.forward(*args, **kwargs)
-        if isinstance(layer_output, Tensor): layer_output.name = f"{self}:out"
+        if isinstance(layer_output, Tensor): 
+            layer_output.name = f"{self}:out"
+        elif isinstance(layer_output, list):
+            for i, out in enumerate(layer_output):
+                out.name = f"{self}:out{i}"
         outputs = [layer_output] if not isinstance(layer_output, list) else layer_output
 
-        ## It also makes sure that all of the outputs are differentiable, and 
-        ## sets the backward method of these to point to the layer's backward
+        ## Set up the backwards call operator with the gathered inputs and outputs
         self._configure_backwards(inputs, outputs)
 
         ## And then finally, it returns the output, thereby wrapping the forward
@@ -182,7 +182,7 @@ class Diffable(Callable, Weighted, ABC):
 
     @abstractmethod
     def forward(self, x):
-        """Pass inputs through function. Can store inputs and outputs as instance variables"""
+        """Pass inputs through function."""
         pass
 
     @abstractmethod
@@ -194,8 +194,11 @@ class BackwardOp(ABC):
 
     def __init__(self, next_fns: List[List[BackwardOp]]):
         """
-        
-        - next_fns: 
+        Parameters
+        ----------
+        next_fns : List[List[BackwardOp]
+            The list of input and weight backwards computation function objects
+            which will manage the backpropagation
             [input backward ops]
             [param backward ops]
         """
@@ -203,16 +206,21 @@ class BackwardOp(ABC):
 
     def compose_input_gradient(self, input_grad: Tensor, J: Optional[Tensor]) -> Tensor:
         """
-        Compose the inputted cumulative jacobian with the input jacobian for the layer.
-        Implemented with batch-level vectorization.
+        Compose the inputted cumulative jacobian with the input given input gradient.
 
         Requires `input_gradients` to provide either batched or overall jacobian.
         Assumes input/cumulative jacobians are matrix multiplied
 
         Note: This and compose_to_weight are generalized to handle a wide array of architectures
                 so it handles a lot of edge cases that you may not need to worry about for this
-                assignment. That being said, it's very close to how this really works in Tensorflow and
-                it's helps A LOT to understand how this works so you can debug the gradient method.
+                assignment. That being said, it's very close to how this really works in Tensorflow 
+
+        Parameters
+        ----------
+        input_grad : Tensor
+            The current input gradient to be composed with the Jacobian
+        J : Optional[Tensor]
+            The upstream Jacobian to do composition with (None if there is no upstream)
         """
         # If J is None, then we have no upstream gradient to compose with
         #  so we just return the input gradients
@@ -248,6 +256,14 @@ class BackwardOp(ABC):
         Requires `weight_gradients` to provide either batched or overall jacobian.
         Assumes weight/cumulative jacobians are element-wise multiplied (w/ broadcasting)
         and the resulting per-batch statistics are averaged together for avg per-param gradient.
+
+        Parameters
+        ----------
+        w_grad : Tensor
+            The current input gradient to be composed with the Jacobian
+            Shape (batch, n)
+        J : Optional[Tensor]
+            The upstream Jacobian to do composition with (None if there is no upstream)
         """
         # Returns weights gradients if no apriori cumulative jacobians are provided.
         if J is None:
@@ -270,15 +286,31 @@ class BackwardOp(ABC):
 
     @abstractmethod
     def input_grads(self) -> List[Tensor]:
+        """
+        Abstract method to be implemented in child classes.
+        Returns a list of gradients, one for each input in the input next_fns
+        """
         pass
 
     @abstractmethod
     def weight_grads(self) -> List[Tensor]:
+        """
+        Abstract method to be implemented in child classes.
+        Returns a list of gradients, one for each weight in the param next_fns
+        """
         pass
 
     def backprop(self, J: Optional[Tensor] = None):
         """
+        Effectively, do all the backpropagation for the forward operation (layer)
+        linked to this BackwardOp, and send it back down the chain
 
+        Gets and composes all the input and weight grads, and then sends them back
+
+        Parameters
+        ----------
+        J : Optional[Tensor]
+            The upstream Jacobian matrix.
         """
         for next_fns, get_grads, compose_fn in zip(
             [self.inp_next_fns, self.w_next_fns], 
@@ -294,7 +326,14 @@ class BackwardOp(ABC):
 
 class AccumulateGrad(BackwardOp):
     """
-    Backwards Operation for a Leaf Node which wants to accumulate gradients
+    Backwards Operation for a Leaf Node which wants to accumulate gradients.
+
+    This class effectively just mimics a BackwardOp, but uses it to accumulate
+    gradients at a trainable parameter. 
+
+    This BackwardOp is the only one which actually stores a pointer to a Tensor,
+    as it needs to accumulate to the Tensor's gradient field.
+    Other child classes can save on memory without this pointer.
     """
 
     def __init__(self, variable: Tensor):

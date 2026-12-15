@@ -1,7 +1,7 @@
 import numpy as np
 from typing import List, Optional
 
-from beras.core import Diffable, Tensor, BackwardOp
+from autograd.core import Diffable, Tensor, BackwardOp
 
 class Activation(Diffable):
 
@@ -27,7 +27,7 @@ class LeakyReLU(Activation):
         self.alpha = alpha
 
     def forward(self, x: Tensor) -> Tensor:
-        """Leaky ReLu forward propagation!"""
+        """Leaky ReLu forward propagation"""
         out = np.copy(x)
         out[x < 0] *= self.alpha
         return Tensor(out)
@@ -45,24 +45,23 @@ class ReLU(LeakyReLU):
         super().__init__(alpha=0, **kwargs)
 
 class LeakyReLUBackwards(ActivationBackwards):
+    """Manages input gradients for LeakyReLU"""
+
     def __init__(self, next_fns: List[BackwardOp], x: Tensor, alpha: float):
         super().__init__(next_fns)
-        self._saved_x = x
-        self._saved_alpha = alpha
+        self._x = x.copy()
+        self._alpha = alpha
     
     def compose_input_gradient(self, input_grad: Tensor, J: Tensor) -> Tensor:
         return input_grad * J
     
     def input_grads(self) -> List[Tensor]:
-        return [Tensor(np.where(self._saved_x > 0, 1, self._saved_alpha), name="leaky_relu_grad")]
+        return [Tensor(np.where(self._x > 0, 1, self._alpha), name="leaky_relu_grad")]
 
 ################################################################################
 ## Output Activations For Probability-Space Outputs
 
 class Sigmoid(Activation):
-    
-    ## Bind output to 0-1 using element-wise sigmoid
-    
     def forward(self, x: Tensor) -> Tensor:
         return Tensor(1/(1 + np.exp(-x)))
 
@@ -72,15 +71,17 @@ class Sigmoid(Activation):
         y.grad_fn = SigmoidBackwards([[x.grad_fn], []], y)
 
 class SigmoidBackwards(ActivationBackwards):
+    """Manages input gradients for Sigmoid"""
+
     def __init__(self, next_fns: List[BackwardOp], y: Tensor):
         super().__init__(next_fns)
-        self._saved_y = y
+        self._y = y.copy()
 
     def compose_input_gradient(self, input_grad: Tensor, J: Tensor) -> Tensor:
         return input_grad * J
     
     def input_grads(self) -> List[Tensor]:
-        return [Tensor(self._saved_y * (1 - self._saved_y), name="sigmoid_grad")]
+        return [Tensor(self._y * (1 - self._y), name="sigmoid_grad")]
 
 
 class Softmax(Activation):
@@ -96,20 +97,20 @@ class Softmax(Activation):
     def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
         x, y = inputs + outputs
 
-        y.grad_fn = SoftmaxBackwards([[x.grad_fn], []], x, y)
+        y.grad_fn = SoftmaxBackwards([[x.grad_fn], []], y)
 
 class SoftmaxBackwards(ActivationBackwards):
-    def __init__(self, next_fns: List[BackwardOp], x: Tensor, y: Tensor):
+    """Manages input gradients for Softmax"""
+
+    def __init__(self, next_fns: List[BackwardOp], y: Tensor):
         super().__init__(next_fns)
-        self._saved_x = x
-        self._saved_y = y
+        self._y = y
     
     def input_grads(self) -> List[Tensor]:
-        x, y = self._saved_x, self._saved_y
-        bn, n = x.shape
-        x_grad = np.zeros(shape=(bn, n, n), dtype=x.dtype)
+        bn, n = self._y.shape
+        x_grad = np.zeros(shape=(bn, n, n), dtype=self._y.dtype)
         for b in range(bn):
-            out = y[b]
+            out = self._y[b]
             x_grad[b] = -np.outer(out, out)
             np.fill_diagonal(x_grad[b], out * (1 - out))
 

@@ -1,7 +1,7 @@
 import numpy as np
 
 from typing import Literal, List, Tuple, Optional
-from beras.core import Diffable, Tensor, BackwardOp, AccumulateGrad
+from autograd.core import Diffable, Tensor, BackwardOp, AccumulateGrad
 
 LINEAR_INITIALIZERS = Literal["zero", "normal", "xavier", "kaiming", "xavier uniform", "kaiming uniform"]
 

@@ -9,8 +9,7 @@ except ImportError:
 setup_module_path()
 import numpy as np
 import autograd
-import random
-from autograd import Tensor, Linear, LeakyReLU, MeanSquaredError
+from autograd import Tensor, Linear, LeakyReLU, MeanSquaredError, CategoricalCrossEntropy
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -18,16 +17,10 @@ import tensorflow as tf
 
 
 """
-TESTING FILE FOR BERAS.PY
+TESTING FILE FOR AUTOGRAD
 
 The tests in this file are for your layers, losses, activations, and metrics! 
 However, these are the minimal set of tests to ensure your code is correct.
-
-In fact, you are responsible for implementing the basic tests for sigmoid,
-softmax, and CCE loss! You should add more tests to ensure your code is correct.
-
-Note: All test functions should start with 'test_' to be automatically discovered
-by our testing framework.
 """
 
 def test_dense_forward():
@@ -68,22 +61,18 @@ def test_leaky_relu():
 def test_sigmoid():
     """Use the Leaky ReLU test as a guide to test your Sigmoid activation!"""
 
-    # TODO: Implement this test
-    student_sigmoid = autograd.activations.Sigmoid()
-    sigmoid = nn.Sigmoid()
+    sigmoid = autograd.activations.Sigmoid()
+    nn_sigmoid = nn.Sigmoid()
     test_arr = np.array(np.arange(-8,8),np.float32)
-    assert(all(np.isclose(student_sigmoid(test_arr),sigmoid(torch.tensor(test_arr).float()))))
+    assert(all(np.isclose(sigmoid(test_arr),nn_sigmoid(torch.tensor(test_arr).float()))))
     print("Sigmoid test passed!")
 
 def test_softmax():
     """Use the Leaky ReLU test as a guide to test your Softmax activation!"""
 
-    # TODO: Implement this test
-    student_softmax = autograd.activations.Softmax()
-
+    softmax = autograd.activations.Softmax()
     test_arr = np.random.rand(3, 4)
-
-    assert(np.all(np.isclose(student_softmax(test_arr), F.softmax(torch.tensor(test_arr).float(), dim=-1))))
+    assert(np.all(np.isclose(softmax(test_arr), F.softmax(torch.tensor(test_arr).float(), dim=-1))))
     print("Softmax test passed!")
 
 def test_mse_forward():
@@ -92,17 +81,15 @@ def test_mse_forward():
     """
 
     # Instantiate your MeanSquaredError loss function
-    beras_mse = autograd.MeanSquaredError()
+    mse = autograd.MeanSquaredError()
 
     # Generate random test cases
     x = np.random.randint(0, 10, size=(2, 3))
     y = np.random.randint(0, 10, size=(2, 3))
 
     solution_mse = nn.MSELoss()(torch.tensor(x).float(), torch.tensor(y).float())
-
     # Compare the solution MSE and your MSE
-    assert np.allclose(solution_mse, beras_mse(x, y))
-
+    assert np.allclose(solution_mse, mse(x, y))
     print("MSE test passed!")
 
 def test_cce():
@@ -120,7 +107,7 @@ def test_cce():
     y_pred = autograd.activations.Softmax()(logits)
     
     # Our implementation
-    our_loss = autograd.losses.CategoricalCrossEntropy()(y_pred, y_true)
+    cce = autograd.losses.CategoricalCrossEntropy()(y_pred, y_true)
 
     torch_cce = nn.CrossEntropyLoss()
     
@@ -128,15 +115,15 @@ def test_cce():
     torch_loss = torch_cce(torch.tensor(logits), torch.tensor(true_labels)).numpy()
     
     # Should be very close
-    np.testing.assert_allclose(our_loss, torch_loss)
+    np.testing.assert_allclose(cce, torch_loss)
     print("CCE test passed")
 
 def test_categorical_accuracy():
     y_true = [[0, 0, 1], [0, 1, 0]]
     y_pred = np.random.uniform(0, 1, size=(2, 3))
-    student_acc = autograd.metrics.CategoricalAccuracy()(y_pred,y_true)
-    acc = tf.keras.metrics.categorical_accuracy(y_true,y_pred)
-    assert(student_acc == np.mean(acc))
+    acc = autograd.metrics.CategoricalAccuracy()(y_pred,y_true)
+    tf_acc = tf.keras.metrics.categorical_accuracy(y_true,y_pred)
+    assert(acc == np.mean(tf_acc))
     print("Categorical accuracy test passed")
 
 # ============================================================================
@@ -241,28 +228,29 @@ if __name__ == "__main__":
 #     assert np.allclose(dense.w.grad, sdense.w.grad)
 #     assert np.allclose(dense2.w.grad, sdense2.w.grad)
 
-# def test_branch():
-#     """GradientTape: Branching computation"""
-#     # Use a simpler branching case that the basic gradient tape can handle
-#     dense1 = Linear(2, 2, name = "dense1")
-#     dense2 = Linear(2, 1, name = "dense2") 
-#     dense3 = Linear(2, 1, name = "dense3") 
-#     dense2_act = LeakyReLU()
-#     loss = MeanSquaredError()
-    
-#     x = Tensor([[1.0, 2.0]])
-    
-#     h = dense1(x)
-#     y1 = dense2(h)
-#     # Simple path that reuses h
-#     y2 = dense2_act(h)  # Apply activation to same h
-#     y3 = dense3(h)
-#     loss = loss(y1, Tensor([[1.0]]))
-    
-#     loss.backward()
+def test_branch():
+    """GradientTape: Branching computation"""
+    # Use a simpler branching case that the basic gradient tape can handle
+    dense1 = Linear(2, 2, name = "dense1")
+    dense2 = Linear(2, 1, name = "dense2") 
+    dense3 = Linear(2, 1, name = "dense3") 
+    dense2_act = LeakyReLU()
+    loss_fn = MeanSquaredError()
 
-#     for sol_var in (dense1.parameters + dense2.parameters):
-#         assert sol_var.grad is not None
+    x = Tensor([[1.0, 2.0]])
+    
+    h = dense1(x)
+    y1 = dense2(h)
+    # Simple path that reuses h
+    y2 = dense2_act(h)  # Apply activation to same h
+    y3 = dense3(h)
+    y_true = Tensor([[1.0]])
+    loss = loss_fn(y1, y_true)
+    
+    loss.backward()
 
-#     for sol_var in (dense3.parameters + [y2, y3]):
-#         assert sol_var.grad is None
+    for sol_var in (dense1.parameters + dense2.parameters):
+        assert sol_var.grad is not None, f"Expected grad in {sol_var}, found {sol_var.grad}"
+
+    for sol_var in (dense3.parameters + [y2, y3]):
+        assert sol_var.grad is None, f"Did not expect grad in {sol_var}, found {sol_var.grad}"

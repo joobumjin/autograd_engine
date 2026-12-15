@@ -1,6 +1,5 @@
 import matplotlib.pyplot as plt
 import numpy as np
-from typing import List, Optional
 from autograd import Tensor
 from autograd import Sequential
 

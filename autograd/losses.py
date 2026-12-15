@@ -1,7 +1,7 @@
 import numpy as np
 from typing import List, Optional
 
-from beras.core import Diffable, Tensor, BackwardOp
+from autograd.core import Diffable, Tensor, BackwardOp
 
 
 class Loss(Diffable):
@@ -28,9 +28,12 @@ class MeanSquaredError(Loss):
         return Tensor(np.mean(mse_total, axis=0))
 
     def _configure_backwards(self, inputs, outputs):
-        y_pred, y_true = inputs
+        y_pred, y_true, loss = inputs + outputs
 
-        y_pred.grad_fn = MSEBackwards([[y_pred.grad_fn, y_true.grad_fn], []], y_true, y_pred)
+        loss.grad_fn = MSEBackwards(
+            [[y_pred.grad_fn, y_true.grad_fn], []], 
+            y_true, y_pred
+        )
 
 class MSEBackwards(LossBackwards):
     def __init__(self, next_fns: List[BackwardOp], y_true: Tensor, y_pred: Tensor):

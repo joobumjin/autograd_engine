@@ -42,7 +42,7 @@ def get_acc_fn():
 
 if __name__ == '__main__':
     ### Use this area to test your implementation!
-    Tensor.debug_print = True
+    Tensor.debug_print = False
     trackMem = True
     if trackMem:
         import tracemalloc
@@ -53,7 +53,7 @@ if __name__ == '__main__':
     #           "Loss": "CCE",
     #           "# Layers": 2,
     #           "Batch Size": 512}
-    # run = wandb.init(entity="brown-university-deep-learning", project=f"BERAS", name=f"Beras Test", config=config)
+    # run = wandb.init(entity="...", project=f"...", name=f"...", config=config)
     run = None
 
     # 1. Create a SequentialModel

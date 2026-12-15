@@ -1,7 +1,7 @@
 import numpy as np
 from typing import Dict
 
-from autograd.core import Callable, Tensor
+from autograd.core import Callable
 
 
 class OneHotEncoder(Callable):
@@ -24,7 +24,7 @@ class OneHotEncoder(Callable):
         :param data: 1D array containing labels.
             For example, data = [0, 1, 3, 3, 1, 9, ...]
         """
-        ## TODO: Fetch all the unique labels and create a dictionary with
+        ## Fetch all the unique labels and create a dictionary with
         ## the unique labels as keys and their one hot encodings as values
         self.uniq = np.unique(data)
         self.vecs = np.eye(len(self.uniq))
