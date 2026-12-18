@@ -7,7 +7,7 @@ Usage:
     python test_runner.py --category autograd   # Run only beras tests
     python test_runner.py --category data       # Run only data preprocessing tests
     python test_runner.py --category gradient   # Run only gradient tests
-    python test_runner.py --category assignment # Run only assignment tests
+    python test_runner.py --category main       # Run only main tests
     python test_runner.py --test test_dense_forward # Run specific test
     python test_runner.py --list                # List all available tests
     python test_runner.py --verbose             # Run with verbose output
@@ -24,7 +24,7 @@ TEST_CATEGORIES = {
     'autograd': 'tests.test_autograd',
     'data': 'tests.test_data', 
     'gradient': 'tests.test_gradient',
-    'assignment': 'tests.test_assignment'
+    'main': 'tests.test_main'
 }
 
 TEST_RUNNER_NAME = "[NeuralValidator]"

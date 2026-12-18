@@ -15,9 +15,9 @@ import main
 import autograd
 
 """
-THESE ARE TESTS FOR ASSIGNMENT.PY
+THESE ARE TESTS FOR MIAN.PY
 
-This is a minimal set of tests for the assignment file.
+This is a minimal set of tests for the main file.
 You should add more robust tests to ensure you code is correct!
 Note:  All test functions should start with 'test_' to be discovered
 by our testing framework.
@@ -71,15 +71,15 @@ except ImportError:
 # Convenience functions that wrap the utilities with this module's context
 def run_test(test_name: str):
     """Run a single test by name. Usage: run_test('test_forward')"""
-    return run_single_test(test_name, globals(), 'test_assignment')
+    return run_single_test(test_name, globals(), 'test_main')
 
 def list_tests():
     """List all available tests in this module."""
-    return list_available_tests(globals(), 'test_assignment')
+    return list_available_tests(globals(), 'test_main')
 
 def run_all():
     """Run all tests in this module."""
-    return run_all_tests(globals(), 'test_assignment')
+    return run_all_tests(globals(), 'test_main')
 
 if __name__ == "__main__":
-    handle_cli_args(globals(), 'test_assignment')
+    handle_cli_args(globals(), 'test_main')
