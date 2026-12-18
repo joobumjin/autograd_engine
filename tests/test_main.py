@@ -15,7 +15,7 @@ import main
 import autograd
 
 """
-THESE ARE TESTS FOR MIAN.PY
+THESE ARE TESTS FOR MAIN.PY
 
 This is a minimal set of tests for the main file.
 You should add more robust tests to ensure you code is correct!
