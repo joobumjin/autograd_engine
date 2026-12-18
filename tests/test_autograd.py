@@ -18,9 +18,6 @@ import tensorflow as tf
 
 """
 TESTING FILE FOR AUTOGRAD
-
-The tests in this file are for your layers, losses, activations, and metrics! 
-However, these are the minimal set of tests to ensure your code is correct.
 """
 
 def test_dense_forward():
@@ -88,7 +85,7 @@ def test_mse_forward():
     y = np.random.randint(0, 10, size=(2, 3))
 
     solution_mse = nn.MSELoss()(torch.tensor(x).float(), torch.tensor(y).float())
-    # Compare the solution MSE and your MSE
+
     assert np.allclose(solution_mse, mse(x, y))
     print("MSE test passed!")
 
@@ -126,108 +123,6 @@ def test_categorical_accuracy():
     assert(acc == np.mean(tf_acc))
     print("Categorical accuracy test passed")
 
-# ============================================================================
-# TEST RUNNERS! DO NOT EDIT THIS SECTION!
-# ============================================================================
-try:
-    from .test_utils import run_single_test, list_available_tests, run_all_tests
-except ImportError:
-    from tests.test_utils import run_single_test, list_available_tests, run_all_tests
-
-# Convenience functions that wrap the utilities with this module's context
-def run_test(test_name: str):
-    """Run a single test by name. Usage: run_test('test_dense_forward')"""
-    return run_single_test(test_name, globals(), 'test_beras')
-
-def list_tests():
-    """List all available tests in this module."""
-    return list_available_tests(globals(), 'test_beras')
-
-def run_all():
-    """Run all tests in this module."""
-    return run_all_tests(globals(), 'test_beras')
-
-if __name__ == "__main__":
-    handle_cli_args(globals(), 'test_beras')
-
-
-# def test_copied():
-#     Tensor.debug_print = True
-
-#     model1 = soln.Sequential(
-#         soln.Linear(3, 2),
-#         soln.LeakyReLU(),
-#         soln.Linear(2, 1),
-#         soln.LeakyReLU()
-#     )
-#     loss_fn = soln.MeanSquaredError()
-
-#     model2 = soln.Sequential(
-#         stud.Linear(3, 2),
-#         stud.LeakyReLU(),
-#         stud.Linear(2, 1),
-#         stud.LeakyReLU()
-#     )
-#     for i in [0,2]:
-#         model2.layers[i].w = model1.layers[i].w
-#         model2.layers[i].b = model1.layers[i].b
-
-#     x = soln.Tensor(np.random.rand(1, 3))
-#     y = soln.Tensor(np.random.rand(1, 1))
-
-#     y_pred = model1(x)
-#     loss = loss_fn(y, y_pred)
-#     loss.backward()
-
-#     y_pred = model2(x)
-#     loss = loss_fn(y, y_pred)
-#     loss.backward()
-
-#     for sol_var in model1.trainable_variables:
-#         grads = [stu_var.grad for stu_var in model2.trainable_variables  #list of student gradients which match the solution grad
-#                     if sol_var.grad.shape == sol_var.grad.shape 
-#                     and np.allclose(sol_var.grad.shape, sol_var.grad.shape)]
-#         assert len(grads) > 0, f"Gradient not found in student implementation: {sol_var.grad}"
-
-#     dense = soln.Linear(2, 1)
-#     x = soln.Tensor([[1.0, 2.0]])
-    
-#     y1 = dense(x)  # First use of dense.w
-#     y2 = dense(x)  # Second use of same weights
-#     # Simple addition that should accumulate gradients
-#     combined = soln.Tensor(y1 + y2)
-#     loss = loss_fn(combined, soln.Tensor([[5.0]]))
-#     assert dense.w.grad is not None
-
-
-# def test_dense_forward():
-#     dense = soln.Linear(10,5)
-#     dense2 = soln.Linear(5,2)
-#     loss_fn = soln.MeanSquaredError()
-#     x = np.random.randn(10, 10)
-#     input = soln.Tensor(x)
-#     input = dense(input)
-#     input = dense2(input)
-#     loss = loss_fn(input, np.random.randn(10, 2))
-#     loss.backward()
-
-#     input = soln.Tensor(x)
-#     sdense = stud.Linear(10,5)
-#     sdense.w = dense.w
-#     sdense.b = dense.b
-#     sdense2 = stud.Linear(5,2)
-#     sdense2.w = dense2.w
-#     sdense2.b = dense2.b
-#     input = sdense(input)
-#     input = sdense2(input)
-#     loss = loss_fn(input, np.random.randn(10, 2))
-#     loss.backward()
-
-#     assert dense.w.grad is not None and dense2.w.grad is not None and dense.w.grad.shape != dense2.w.grad.shape
-
-#     assert np.allclose(dense.w.grad, sdense.w.grad)
-#     assert np.allclose(dense2.w.grad, sdense2.w.grad)
-
 def test_branch():
     """GradientTape: Branching computation"""
     # Use a simpler branching case that the basic gradient tape can handle
@@ -254,3 +149,28 @@ def test_branch():
 
     for sol_var in (dense3.parameters + [y2, y3]):
         assert sol_var.grad is None, f"Did not expect grad in {sol_var}, found {sol_var.grad}"
+
+
+# ============================================================================
+# TEST RUNNERS
+# ============================================================================
+try:
+    from .test_utils import run_single_test, list_available_tests, run_all_tests
+except ImportError:
+    from tests.test_utils import run_single_test, list_available_tests, run_all_tests
+
+# Convenience functions that wrap the utilities with this module's context
+def run_test(test_name: str):
+    """Run a single test by name. Usage: run_test('test_dense_forward')"""
+    return run_single_test(test_name, globals(), 'test_beras')
+
+def list_tests():
+    """List all available tests in this module."""
+    return list_available_tests(globals(), 'test_beras')
+
+def run_all():
+    """Run all tests in this module."""
+    return run_all_tests(globals(), 'test_beras')
+
+if __name__ == "__main__":
+    handle_cli_args(globals(), 'test_beras')

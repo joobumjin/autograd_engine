@@ -17,12 +17,6 @@ from autograd import core
 
 """
 TESTING FILE FOR GRADIENT.PY
-
-The tests in this file are for your gradient computation and backpropagation! 
-However, these are the minimal set of tests to ensure your code is correct.
-
-Note: All test functions should start with 'test_' to be automatically discovered
-by our testing framework.
 """
 
 def test_multi_layer_gradients():
@@ -158,7 +152,7 @@ def test_compare_torch_grads():
     print("Deterministic gradient computation test passed!")
 
 # ============================================================================
-# TEST RUNNERS! DO NOT EDIT THIS SECTION!
+# TEST RUNNERS
 # ============================================================================
 try:
     from .test_utils import run_single_test, list_available_tests, run_all_tests

@@ -16,11 +16,6 @@ import autograd
 
 """
 THESE ARE TESTS FOR MAIN.PY
-
-This is a minimal set of tests for the main file.
-You should add more robust tests to ensure you code is correct!
-Note:  All test functions should start with 'test_' to be discovered
-by our testing framework.
 """
 
 def test_forward():
@@ -61,7 +56,7 @@ def test_model_return():
 	print("Model return shape test passed!")
 
 # ============================================================================
-# TEST RUNNERS! DO NOT EDIT THIS SECTION!
+# TEST RUNNERS
 # ============================================================================
 try:
     from .test_utils import run_single_test, list_available_tests, run_all_tests
