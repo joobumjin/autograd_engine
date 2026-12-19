@@ -56,31 +56,25 @@ if __name__ == '__main__':
     # run = wandb.init(entity="...", project=f"...", name=f"...", config=config)
     run = None
 
-    # 1. Create a SequentialModel
+    # Create a SequentialModel
     model = get_model()
 
-    # 2. Compile the model (optimizer now requires model parameters)
+    # Compile the model (optimizer now requires model parameters)
     model.compile(
         optimizer=get_optimizer(model),  # Pass model to get_optimizer
         loss_fn=get_loss_fn(),
         acc_fn=get_acc_fn(),
     )
     
-    # 3. Load and preprocess the data
+    # Load and preprocess the data
     train_inputs, train_labels, test_inputs, test_labels = load_and_preprocess_data()
     ohe = OneHotEncoder()
     concat_labels = np.unique(np.concatenate([train_labels, test_labels], axis=-1))
     ohe.fit(concat_labels)
     
     for _ in range(5):
-        # 4. Train the model
         model.fit(train_inputs, ohe(train_labels), epochs=1, batch_size=512, wandb_run=run)
-
-        # 5. Evaluate the model
         metrics, predictions = model.evaluate(test_inputs, ohe(test_labels), batch_size=512, wandb_run=run)
-    
-    # 6. save the predictions using np.save
-    # np.save('predictions_.npy', predictions)
     
     # visualize_predictions(model, train_inputs, train_labels)
 
