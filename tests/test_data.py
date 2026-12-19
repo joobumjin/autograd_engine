@@ -15,12 +15,6 @@ import numpy as np
 
 """
 TESTING FILE FOR DATA.PY
-
-The tests in this file are for your data preprocessing and utility functions! 
-However, these are the minimal set of tests to ensure your code is correct.
-
-Note: All test functions should start with 'test_' to be automatically discovered
-by our testing framework.
 """
 
 def test_preprocess_shapes():
@@ -52,12 +46,12 @@ def test_ohe_validity():
     # Generate random data
     length = random.randint(2, 500)
     data = np.random.randint(50, size=length)
-    stud_one_hot = OneHotEncoder()
+    ohe = OneHotEncoder()
 
     # Fit the OneHotEncoder
-    stud_one_hot.fit(data)
+    ohe.fit(data)
 
-    encoded = stud_one_hot.forward(data)        
+    encoded = ohe.forward(data)        
     
     # check shape
     num_classes = len(np.unique(data))
@@ -70,7 +64,7 @@ def test_ohe_validity():
     print("OHE encoding is valid!")
 
 # ============================================================================
-# TEST RUNNERS! DO NOT EDIT THIS SECTION!
+# TEST RUNNERS
 # ============================================================================
 try:
     from .test_utils import run_single_test, list_available_tests, run_all_tests
