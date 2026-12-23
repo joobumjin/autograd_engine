@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import autograd
 from autograd.activations import ReLU, LeakyReLU, Softmax
 from autograd.layers import Linear
 from autograd.losses import CategoricalCrossEntropy, MeanSquaredError
@@ -17,7 +18,8 @@ from autograd.core import Tensor
 def get_model() -> Sequential:
     model = Sequential(
         Linear(784, 64, initializer="kaiming"),
-        LeakyReLU(),
+        # LeakyReLU(),
+        autograd.activations.Swish(1.0),
         Linear(64, 10, initializer="kaiming"),
         Softmax(),
     )

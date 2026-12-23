@@ -58,6 +58,44 @@ class LeakyReLUBackwards(ActivationBackwards):
     def input_grads(self) -> List[Tensor]:
         return [Tensor(np.where(self._x > 0, 1, self._alpha), name="leaky_relu_grad")]
 
+class Swish(Activation):
+    """
+    Swish Activation
+    Gets smoother behaviour around x=0 
+    Using x * sigmoid, we get asymptotic behavior with 
+        lim x->-inf = -1/e^(-x)
+        lim x->inf = x
+    """
+    def __init__(self, beta: float, **kwargs):
+        super().__init__(**kwargs)
+        self.beta = beta
+        self.cached_sig = None
+
+    def forward(self, x: Tensor) -> Tensor:
+        sig = 1 / (1 + np.exp(-self.beta * x))
+        self.cached_sig = sig
+        return Tensor(x * sig)
+
+    def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
+        x, y = inputs + outputs
+
+        y.grad_fn = SwishBackards([[x.grad_fn], []], x, y, self.cached_sig, self.beta)
+        self.cached_sig = None
+
+class SwishBackards(ActivationBackwards):
+    def __init__(self, next_fns: List[BackwardOp], x: Tensor, y: Tensor, cached_sig: Tensor, beta: float):
+        super().__init__(next_fns)
+        self._x = x.copy()
+        self._y = y.copy()
+        self._sig = cached_sig.copy()
+        self._beta = beta
+
+    def compose_input_gradient(self, input_grad: Tensor, J: Tensor) -> Tensor:
+        return input_grad * J
+    
+    def input_grads(self) -> List[Tensor]:
+        return [self._beta * self._y + self._sig * (1 - self._beta * self._y)]
+
 ################################################################################
 ## Output Activations For Probability-Space Outputs
 
