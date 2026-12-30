@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 import autograd
-from autograd.activations import ReLU, LeakyReLU, Softmax
+from autograd.activations import ReLU, LeakyReLU, Softmax, Swish
 from autograd.layers import Linear
 from autograd.losses import CategoricalCrossEntropy, MeanSquaredError
 from autograd.metrics import CategoricalAccuracy
@@ -19,7 +19,7 @@ def get_model() -> Sequential:
     model = Sequential(
         Linear(784, 64, initializer="kaiming"),
         # LeakyReLU(),
-        autograd.activations.Swish(1.0),
+        Swish(1.0),
         Linear(64, 10, initializer="kaiming"),
         Softmax(),
     )
@@ -74,8 +74,8 @@ if __name__ == '__main__':
     concat_labels = np.unique(np.concatenate([train_labels, test_labels], axis=-1))
     ohe.fit(concat_labels)
     
-    for _ in range(5):
-        model.fit(train_inputs, ohe(train_labels), epochs=1, batch_size=512, wandb_run=run)
+    for e in range(5):
+        model.fit(train_inputs, ohe(train_labels), epochs=1, batch_size=512, epoch_start=e, wandb_run=run)
         metrics, predictions = model.evaluate(test_inputs, ohe(test_labels), batch_size=512, wandb_run=run)
     
     # visualize_predictions(model, train_inputs, train_labels)

@@ -93,7 +93,7 @@ class Model(Diffable):
         self.compiled_loss  = loss_fn
         self.compiled_acc   = acc_fn
 
-    def fit(self, x: Tensor, y: Union[Tensor, np.ndarray], epochs: int, batch_size: int, wandb_run: Optional[wandb.Run] = None) -> Dict[str, List[float]]:
+    def fit(self, x: Tensor, y: Union[Tensor, np.ndarray], epochs: int, batch_size: int, epoch_start: int = 0, wandb_run: Optional[wandb.Run] = None) -> Dict[str, List[float]]:
         """
         Trains the model by iterating over the input dataset and feeding input batches
         into the batch_step method with training. At the end, the metrics are returned.
@@ -106,9 +106,9 @@ class Model(Diffable):
                 b0 = b1 - batch_size
                 batch_metrics = self.batch_step(x[b0:b1], y[b0:b1], training=True)
                 update_metric_dict(epoch_metrics, batch_metrics)
-                print_stats(batch_metrics, b, num_batches, e)
+                print_stats(batch_metrics, b, num_batches, e + epoch_start)
             update_metric_dict(agg_metrics, epoch_metrics)
-            print_stats(epoch_metrics, epoch=e, avg=True)
+            print_stats(epoch_metrics, epoch=e+epoch_start, avg=True)
             if wandb_run is not None: 
                 train_epoch_metrics = {f"Train {name}": np.round(np.mean(val),4) for name, val in epoch_metrics.items()}
                 wandb_run.log(train_epoch_metrics)

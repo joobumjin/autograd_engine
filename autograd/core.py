@@ -21,7 +21,7 @@ class Tensor(np.ndarray):
         obj = np.asarray(input_array).view(cls)
         obj.grad_fn = None              ## Gradient computation fn starts as None, gets assigned later
         obj.grad = None                 ## Gradient starts as None, gets computed later
-        obj.requires_grad = True        ## By default, we'll want to compute gradient for new tensors
+        obj.requires_grad = False       ## Don't store gradients by default
         obj.to = lambda x: obj          ## We don't handle special device support... yet
         obj.name = name
         return obj
@@ -52,6 +52,48 @@ class Tensor(np.ndarray):
         #start backprop
         self.grad_fn.backprop()
         self.grad_fn = None
+
+    def __add__(self, other):
+        if isinstance(other, np.ndarray) and not isinstance(other, Tensor): 
+            other = Tensor(other)
+
+        if not isinstance(other, Tensor): return NotImplemented
+
+        y = Tensor(self.view(np.ndarray) + other.view(np.ndarray))
+        grad_fns = [AccumulateGrad(t) if t.grad_fn is None and t.requires_grad else t.grad_fn for t in [self, other]]
+        y.grad_fn = AddBackwards(grad_fns, self, other)
+
+        return y
+
+    def __mul__(self, other):
+        if isinstance(other, np.ndarray) and not isinstance(other, Tensor): 
+            other = Tensor(other)
+
+        if isinstance(other, int) or isinstance(other, float): 
+            other = Tensor(np.array(other))
+
+        if isinstance(other, Tensor):     
+            y = Tensor(self.view(np.ndarray) * other.view(np.ndarray))
+            grad_fns = [AccumulateGrad(t) if t.grad_fn is None and t.requires_grad else t.grad_fn for t in [self, other]]
+            if other.ndim > 0:
+                y.grad_fn = ProdBackwards(grad_fns, self, other)
+            else:
+                y.grad_fn = ScalarProdBackwards(grad_fns, self, other)
+            return y
+
+        return NotImplemented
+        
+    def __matmul__(self, other):
+        if isinstance(other, np.ndarray) and not isinstance(other, Tensor): 
+            other = Tensor(other)
+
+        if not isinstance(other, Tensor): return NotImplemented
+
+        y = Tensor(self.view(np.ndarray) @ other.view(np.ndarray))
+        grad_fns = [AccumulateGrad(t) if t.grad_fn is None and t.requires_grad else t.grad_fn for t in [self, other]]
+        y.grad_fn = MMBackwards(grad_fns, self, other)
+
+        return y
 
     class no_grad():
 
@@ -185,144 +227,131 @@ class Diffable(Callable, Weighted, ABC):
         """Pass inputs through function."""
         pass
 
-    @abstractmethod
     def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
-        """Configure the backwards gradient hooks onto tensors"""
+        """
+        Configure the backwards gradient hooks onto tensors
+
+        Some of them will just use default tensor op backwards
+        so no need to do anything
+        """
         pass
 
 class BackwardOp(ABC):
 
-    def __init__(self, next_fns: List[List[BackwardOp]]):
+    def __init__(self, next_fns: List[BackwardOp]):
         """
         Parameters
         ----------
-        next_fns : List[List[BackwardOp]
-            The list of input and weight backwards computation function objects
+        next_fns : List[BackwardOp
+            The list of tensor backwards computation function objects
             which will manage the backpropagation
-            [input backward ops]
-            [param backward ops]
         """
-        self.inp_next_fns, self.w_next_fns = next_fns
+        self.next_fns = next_fns
 
-    def compose_input_gradient(self, input_grad: Tensor, J: Optional[Tensor]) -> Tensor:
+    def left_compose(self, grad: Tensor, J: Optional[Tensor]) -> Tensor:
         """
-        Compose the inputted cumulative jacobian with the input given input gradient.
+        Compose the inputted cumulative jacobian with the given input gradient.
 
-        Requires `input_gradients` to provide either batched or overall jacobian.
+        Assumes gradient of left multiplicand
+        Requires `grad` to provide either batched or overall jacobian.
         Assumes input/cumulative jacobians are matrix multiplied
 
-        Note: This and compose_to_weight are generalized to handle a wide array of architectures
-                so it handles a lot of edge cases that you may not need to worry about for this
-                assignment. That being said, it's very close to how this really works in Tensorflow 
-
         Parameters
         ----------
-        input_grad : Tensor
-            The current input gradient to be composed with the Jacobian
+        grad : Tensor
+            The current gradient to be composed with the Jacobian
         J : Optional[Tensor]
             The upstream Jacobian to do composition with (None if there is no upstream)
         """
         # If J is None, then we have no upstream gradient to compose with
         #  so we just return the input gradients
         if J is None:
-            return Tensor(input_grad, name="Loss")
+            return Tensor(grad, name="dL/dy")
         
-        batched_grad = len(input_grad.shape) == 3
+        batched_grad = grad.ndim == 3
 
         if batched_grad:
             try:
-                j_wrt_lay_inp = Tensor(np.einsum('bo,bio->bi', J, input_grad))
+                j_comp = Tensor(np.einsum('bo,bio->bi', J, grad))
             except ValueError as e:
                 raise ValueError(
-                    f"Error occured trying to perform `g_b @ j[b]` with {input_grad.shape[1:]} and {J.shape[1:]}:\n{e}"
+                    f"Error occured trying to perform `j[b] @ g[b]` with {grad.shape[1:]} and {J.shape[1:]}:\n{e}"
                 )
         else:
             try:
-                j_wrt_lay_inp = J @ input_grad.T #(batch, out) @ (in, out).T
+                j_comp = J @ grad #(batch, out) @ (out, in)
             except ValueError as e:
                 raise ValueError(
-                    f"Error occured trying to perform `J @ g` with {J.shape} and {input_grad.shape}:\n{e}"
+                    f"Error occured trying to perform `J @ g` with {J.shape} and {grad.shape}:\n{e}"
                 )
             
         # return composed jacobian
-        j_wrt_lay_inp.name = f"J_{input_grad.name}"
-        return j_wrt_lay_inp
+        j_comp.name = f"J_{grad.name}"
+        return j_comp
 
-    def compose_weight_gradient(self, w_grad: Tensor, J: Optional[Tensor]) -> Tensor:
+    def right_compose(self, grad: Tensor, J: Optional[Tensor]) -> Tensor:
         """
-        Compose the inputted cumulative jacobian with the weight jacobian for the layer.
+        Compose the inputted cumulative jacobian with the given input gradient.
+
+        Assumes gradient of right multiplicand
         Implemented with batch-level vectorization.
 
-        Requires `weight_gradients` to provide either batched or overall jacobian.
-        Assumes weight/cumulative jacobians are element-wise multiplied (w/ broadcasting)
-        and the resulting per-batch statistics are averaged together for avg per-param gradient.
+        Requires `grad` to provide either batched or overall jacobian.
+
+        A key distinction here is that we assume that weights are right multiplied,
+        giving composition grad @ J 
 
         Parameters
         ----------
-        w_grad : Tensor
+        grad : Tensor
             The current input gradient to be composed with the Jacobian
-            Shape (batch, n)
+            Shape (n, batch)
         J : Optional[Tensor]
             The upstream Jacobian to do composition with (None if there is no upstream)
         """
         # Returns weights gradients if no apriori cumulative jacobians are provided.
         if J is None:
-            return w_grad
+            return grad
 
-        try:
-            ## this is a short cut that is equivalent to standard matmul composition
-            ## when using shortcut linear layer gradient = x -> see note in layers for more details
+        batched_grad = grad.ndim == 3
 
-            ## the weird jacobian transposes here are a consequence of x@w instead of w@x or x@w.T
-            j_wrt_lay_w = (J.T @ w_grad).T
-        except ValueError as e:
-            raise ValueError(
-                f"Error occured trying to perform `j.T @ g` with {J.T.shape} and {w_grad.shape}:\n{e}"
-            )
+        if batched_grad:
+            try:
+                j_comp = Tensor(np.einsum('boi,bo->bi', grad, J))
+            except ValueError as e:
+                raise ValueError(
+                    f"Error occured trying to perform `g_b @ j[b]` with {grad.shape[1:]} and {J.shape[1:]}:\n{e}"
+                )
+        else:
+            try:
+                ## this is a short cut that is equivalent to standard matmul composition
+                ## when using shortcut linear layer gradient = x -> see note in layers for more details
 
-        j_wrt_lay_w.name = f"J_{w_grad.name}"
-        ## return composed weight gradient
-        return j_wrt_lay_w
+                ## the weird jacobian transposes here are a consequence of x@w instead of w@x or x@w.T
+                # (in, batch) @ (batch, out)
+                j_comp = grad @ J
+            except ValueError as e:
+                raise ValueError(
+                    f"Error occured trying to perform `g @ J` with {grad.shape} and {J.shape}:\n{e}"
+                )
 
-    @abstractmethod
-    def input_grads(self) -> List[Tensor]:
-        """
-        Abstract method to be implemented in child classes.
-        Returns a list of gradients, one for each input in the input next_fns
-        """
-        pass
-
-    @abstractmethod
-    def weight_grads(self) -> List[Tensor]:
-        """
-        Abstract method to be implemented in child classes.
-        Returns a list of gradients, one for each weight in the param next_fns
-        """
-        pass
+        j_comp.name = f"J_{grad.name}"
+        return j_comp
 
     def backprop(self, J: Optional[Tensor] = None):
+        grads = self.compose_grads(J)
+        for next_fn, grad in zip(self.next_fns, grads):
+            if next_fn is not None:
+                next_fn.backprop(grad)
+
+    @abstractmethod
+    def compose_grads(self, J: Optional[Tensor] = None):
         """
-        Effectively, do all the backpropagation for the forward operation (layer)
-        linked to this BackwardOp, and send it back down the chain
-
-        Gets and composes all the input and weight grads, and then sends them back
-
-        Parameters
-        ----------
-        J : Optional[Tensor]
-            The upstream Jacobian matrix.
+        Abstract method which composes J to the relevant local variables
+        and returns in the same order as the variables represented
+        in self.next_fns
         """
-        for next_fns, get_grads, compose_fn in zip(
-            [self.inp_next_fns, self.w_next_fns], 
-            [self.input_grads, self.weight_grads], 
-            [self.compose_input_gradient, self.compose_weight_gradient] 
-        ):
-            for b_fn, grad in zip(next_fns, get_grads()):
-                if b_fn is None: continue
-                comp = compose_fn(grad, J)
-
-                if Tensor.debug_print: print(f"{self.__class__.__name__} passing a {comp.name} to {b_fn}")
-                b_fn.backprop(comp)
+        pass
 
 class AccumulateGrad(BackwardOp):
     """
@@ -352,5 +381,157 @@ class AccumulateGrad(BackwardOp):
             )
 
         if self.variable.grad is None: self.variable.grad = np.zeros_like(self.variable)
-
         self.variable.grad += J
+
+    def compose_grads(self, J = None): 
+        """Doesn't compose gradients"""
+        return
+
+class AddBackwards(BackwardOp):
+    """
+    Backwards Operation for Matrix Addition A+B ( (i,j) + (i,j) -> (i,j) )
+    """
+
+    def __init__(self, next_fns: List[BackwardOp], a: Tensor, b: Tensor):
+        """
+        next_fns has structure
+        [
+            0: a backwards
+            1: b backwards
+        ]
+        """
+        super().__init__(next_fns)
+        self._a_shape = a.shape
+        self._b_shape = b.shape
+
+    def compose_grads(self, J = None):
+        a_grad = Tensor(J, name="Add_A_grad")
+        for dim, dim_size in enumerate(self._a_shape): #broadcasting :(
+            if dim_size == 1 and a_grad.shape[dim] != 1:
+                a_grad = a_grad.sum(dim, keepdims=True)
+
+        b_grad = Tensor(J, name="Add_B_grad")
+        for dim, dim_size in enumerate(self._b_shape): #broadcasting :(
+            if dim_size == 1 and b_grad.shape[dim] != 1:
+                b_grad = b_grad.sum(dim, keepdims=True)
+
+        self._a_shape = None
+        self._b_shape = None
+
+        return [a_grad, b_grad]
+
+
+class ScalarProdBackwards(BackwardOp):
+    """
+    Backwards Operation for Hadamard Product a*B ( (,) * (i,j) -> (i,j) )
+    """
+
+    def __init__(self, next_fns: List[BackwardOp], a: Tensor, b: Tensor):
+        """
+        next_fns has structure
+        [
+            0: a backwards
+            1: b backwards
+        ]
+        """
+        super().__init__(next_fns)
+        self._a = a
+        self._b = b
+
+    def compose_grads(self, J = None):
+        a_grad = Tensor(np.sum(J * self._b), name="ScalarProd_A_grad")
+        b_grad = Tensor(self._a * J, name="ScalarProd_B_grad")
+
+        self._a = None
+        self._b = None
+
+        return [a_grad, b_grad]
+
+
+class ProdBackwards(BackwardOp):
+    """
+    Backwards Operation for Hadamard Product A*B ( (i,j) * (i,j) -> (i,j) )
+    """
+
+    def __init__(self, next_fns: List[BackwardOp], a: Tensor, b: Tensor):
+        """
+        next_fns has structure
+        [
+            0: a backwards
+            1: b backwards
+        ]
+        """
+        super().__init__(next_fns)
+        self._a = a
+        self._b = b
+
+    def compose_grads(self, J = None):
+        a_grad = Tensor(J * self._b, name="Prod_A_grad")
+        b_grad = Tensor(self._a * J, name="Prod_B_grad")
+
+        self._a = None
+        self._b = None
+
+        return [a_grad, b_grad]
+
+
+class MMBackwards(BackwardOp):
+    """
+    Backwards Operation for Matrix Multiplication A@B ( (i,j) @ (j,k) -> (i,k) )
+    """
+
+    def __init__(self, next_fns: List[BackwardOp], a: Tensor, b: Tensor):
+        """
+        next_fns has structure
+        [
+            0: a backwards
+            1: b backwards
+        ]
+        """
+        super().__init__(next_fns)
+        self._a = a
+        self._b = b
+
+    def compose_grads(self, J = None):
+        a_grad = self.left_compose(Tensor(self._b.T, name="MM_A_grad"), J)
+        b_grad = self.right_compose(Tensor(self._a.T, name="MM_B_grad"), J)
+
+        self._a = None
+        self._b = None
+
+        return [a_grad, b_grad]
+
+
+class AddMMBackwards(BackwardOp):
+    """
+    Backwards Operation for Fused Addition + Matrix Multiplication A@B + C ( (i,j) @ (j,k) + (i,k) -> (i,k) )
+    """
+
+    def __init__(self, next_fns: List[BackwardOp], a: Tensor, b: Tensor, c: Tensor):
+        """
+        next_fns has structure
+        [
+            0: a backwards
+            1: b backwards
+            2: c backwards
+        ]
+        """
+        super().__init__(next_fns)
+        self._a = a
+        self._b = b
+        self._c_shape = c.shape
+
+    def compose_grads(self, J = None):
+        a_grad = self.left_compose(Tensor(self._b.T, name="AddMM_A_grad"), J)
+        b_grad = self.right_compose(Tensor(self._a.T, name="AddMM_B_grad"), J)
+        
+        c_grad = Tensor(J, name="AddMM_C_grad")
+        for dim, dim_size in enumerate(self._c_shape): #broadcasting :(
+            if dim_size == 1 and c_grad.shape[dim] != 1:
+                c_grad = c_grad.sum(dim, keepdims=True)
+
+        self._a = None
+        self._b = None
+        self._c_shape = None
+
+        return [a_grad, b_grad, c_grad]

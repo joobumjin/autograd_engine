@@ -11,13 +11,6 @@ class Loss(Diffable):
         """Losses have no parameters"""
         return []
 
-class LossBackwards(BackwardOp):
-
-    def weight_grads(self) -> List[Tensor]:
-        """
-        The losses I implement don't have trainable weights
-        """
-        return []
 
 ################################################################################
 
@@ -31,23 +24,24 @@ class MeanSquaredError(Loss):
         y_pred, y_true, loss = inputs + outputs
 
         loss.grad_fn = MSEBackwards(
-            [[y_pred.grad_fn, y_true.grad_fn], []], 
+            [y_pred.grad_fn, y_true.grad_fn], 
             y_true, y_pred
         )
 
-class MSEBackwards(LossBackwards):
+class MSEBackwards(BackwardOp):
     def __init__(self, next_fns: List[BackwardOp], y_true: Tensor, y_pred: Tensor):
         super().__init__(next_fns)
         self._y_true = y_true.copy()
         self._y_pred = y_pred.copy()
     
-    def input_grads(self):
+    def compose_grads(self, J = None):
         """
         MSE gradient w.r.t. inputs.
         Returns [grad_y_pred, grad_y_true]
         Typically only grad_y_pred is used 
         """
         grad = 2 * (self._y_pred - self._y_true) / np.prod(self._y_pred.shape)
+        if J is not None: grad *= J
         return [grad, -grad]
 
 
@@ -69,18 +63,18 @@ class CategoricalCrossEntropy(Loss):
         y_pred, y_true, loss = inputs + outputs
 
         loss.grad_fn = CCEBackwards(
-            [[y_pred.grad_fn, y_true.grad_fn], []], 
+            [y_pred.grad_fn, y_true.grad_fn], 
             y_true, y_pred, self.epsilon
         )
 
-class CCEBackwards(LossBackwards):
+class CCEBackwards(BackwardOp):
     def __init__(self, next_fns: List[BackwardOp], y_true: Tensor, y_pred: Tensor, epsilon: float):
         super().__init__(next_fns)
         self._y_true = y_true.copy()
         self._y_pred = y_pred.copy()
         self.epsilon = epsilon
     
-    def input_grads(self):
+    def compose_grads(self, J = None):
         """
         Categorical cross entropy gradient.
         Returns [grad_y_pred, grad_y_true]
@@ -90,5 +84,8 @@ class CCEBackwards(LossBackwards):
         y_pred = np.clip(self._y_pred, self.epsilon, 1 - self.epsilon)
         pred_grad = -(self._y_true / y_pred) / n
         true_grad = -np.log(y_pred) / n
+        if J is not None:
+            pred_grad *= J
+            true_grad *= J
 
         return [pred_grad, true_grad]

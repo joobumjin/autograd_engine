@@ -9,14 +9,6 @@ class Activation(Diffable):
     def parameters(self) -> List[Tensor]: 
         return []
 
-class ActivationBackwards(BackwardOp):
-
-    def weight_grads(self) -> List[Tensor]:
-        """
-        The activations I implement don't have trainable weights
-        """
-        return []
-
 
 ################################################################################
 ## Intermediate Activations To Put Between Layers
@@ -36,7 +28,7 @@ class LeakyReLU(Activation):
         x, y = inputs + outputs
 
         y.grad_fn = LeakyReLUBackwards(
-            [[x.grad_fn], []], 
+            [x.grad_fn], 
             x, self.alpha
         )
 
@@ -44,19 +36,21 @@ class ReLU(LeakyReLU):
     def __init__(self, **kwargs) -> None:
         super().__init__(alpha=0, **kwargs)
 
-class LeakyReLUBackwards(ActivationBackwards):
+class LeakyReLUBackwards(BackwardOp):
     """Manages input gradients for LeakyReLU"""
 
     def __init__(self, next_fns: List[BackwardOp], x: Tensor, alpha: float):
         super().__init__(next_fns)
-        self._x = x.copy()
+        self._x = x
         self._alpha = alpha
     
-    def compose_input_gradient(self, input_grad: Tensor, J: Tensor) -> Tensor:
-        return input_grad * J
-    
-    def input_grads(self) -> List[Tensor]:
-        return [Tensor(np.where(self._x > 0, 1, self._alpha), name="leaky_relu_grad")]
+    def compose_grads(self, J = None):
+        x_grad = np.where(self._x > 0, 1, self._alpha)
+        if J is not None: x_grad *= J
+
+        self._x = None
+
+        return [Tensor(x_grad, name="LeakyReLU_xgrad")]
 
 class Swish(Activation):
     """
@@ -79,22 +73,30 @@ class Swish(Activation):
     def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
         x, y = inputs + outputs
 
-        y.grad_fn = SwishBackards([[x.grad_fn], []], x, y, self.cached_sig, self.beta)
+        y.grad_fn = SwishBackards([x.grad_fn], x, y, self.cached_sig, self.beta)
         self.cached_sig = None
 
-class SwishBackards(ActivationBackwards):
+class SiLu(Swish):
+    def __init__(self, **kwargs) -> None:
+        super().__init__(beta=1.0, **kwargs)
+
+class SwishBackards(BackwardOp):
     def __init__(self, next_fns: List[BackwardOp], x: Tensor, y: Tensor, cached_sig: Tensor, beta: float):
         super().__init__(next_fns)
-        self._x = x.copy()
-        self._y = y.copy()
-        self._sig = cached_sig.copy()
+        self._x = x
+        self._y = y
+        self._sig = cached_sig
         self._beta = beta
 
-    def compose_input_gradient(self, input_grad: Tensor, J: Tensor) -> Tensor:
-        return input_grad * J
-    
-    def input_grads(self) -> List[Tensor]:
-        return [self._beta * self._y + self._sig * (1 - self._beta * self._y)]
+    def compose_grads(self, J = None) -> Tensor:
+        x_grad = (self._beta * self._y + self._sig * (1 - self._beta * self._y))
+        if J is not None: x_grad *= J
+
+        self._x = None
+        self._y = None
+        self._sig = None
+
+        return [Tensor(x_grad, name="Swish_xgrad")]
 
 ################################################################################
 ## Output Activations For Probability-Space Outputs
@@ -106,21 +108,22 @@ class Sigmoid(Activation):
     def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
         x, y = inputs + outputs
 
-        y.grad_fn = SigmoidBackwards([[x.grad_fn], []], y)
+        y.grad_fn = SigmoidBackwards([x.grad_fn], y)
 
-class SigmoidBackwards(ActivationBackwards):
+class SigmoidBackwards(BackwardOp):
     """Manages input gradients for Sigmoid"""
 
     def __init__(self, next_fns: List[BackwardOp], y: Tensor):
         super().__init__(next_fns)
-        self._y = y.copy()
+        self._y = y
 
-    def compose_input_gradient(self, input_grad: Tensor, J: Tensor) -> Tensor:
-        return input_grad * J
-    
-    def input_grads(self) -> List[Tensor]:
-        return [Tensor(self._y * (1 - self._y), name="sigmoid_grad")]
+    def compose_grads(self, J = None) -> Tensor:
+        x_grad = (self._y * (1 - self._y))
+        if J is not None: x_grad *= J
+        
+        self._y = None
 
+        return [Tensor(x_grad, name="Sigmoid_xgrad")]
 
 class Softmax(Activation):
     def forward(self, x: Tensor) -> Tensor:
@@ -135,24 +138,26 @@ class Softmax(Activation):
     def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
         x, y = inputs + outputs
 
-        y.grad_fn = SoftmaxBackwards([[x.grad_fn], []], y)
+        y.grad_fn = SoftmaxBackwards([x.grad_fn], y)
 
-class SoftmaxBackwards(ActivationBackwards):
+class SoftmaxBackwards(BackwardOp):
     """Manages input gradients for Softmax"""
 
     def __init__(self, next_fns: List[BackwardOp], y: Tensor):
         super().__init__(next_fns)
         self._y = y
     
-    def input_grads(self) -> List[Tensor]:
+    def compose_grads(self, J = None) -> Tensor:
         bn, n = self._y.shape
-        x_grad = np.zeros(shape=(bn, n, n), dtype=self._y.dtype)
+        x_grad = Tensor(np.zeros(shape=(bn, n, n), dtype=self._y.dtype), name="Softmax_xgrad")
         for b in range(bn):
             out = self._y[b]
             x_grad[b] = -np.outer(out, out)
             np.fill_diagonal(x_grad[b], out * (1 - out))
+        x_grad = self.left_compose(x_grad, J)
 
-        return [Tensor(x_grad, name="softmax_grad")]
+        self._y = None
+        return [x_grad]
 
 if __name__ == "__main__":
     leaky = LeakyReLU(alpha=.5)
