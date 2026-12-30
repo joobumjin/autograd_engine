@@ -2,7 +2,7 @@
 
 This project rebuilds PyTorch's approach to automating the computation of gradients through the computation graph.
 
-Moreover, I build outwards to further rebuild layers, sequentials, and optimizers all out of Beras components.
+Moreover, I build outwards to further rebuild layers, sequentials, and optimizers all out of AutoGrad components.
 
 My AutoGrad is built primarily with NumPy and manually computes + tracks gradients through `Diffable` layers processing `Tensor` arrays.
 
@@ -17,7 +17,7 @@ To get things started, you'll need at least the following packages
 
 Check things out by running `python main.py`! 
 
-If you want an even deeper look, set `Tensor.debug_print = False` in `main.py`!
+If you want an even deeper look, set `Tensor.debug_print = True` in `main.py`!
 
 ## Codebase
 
