@@ -1,7 +1,7 @@
 import numpy as np
 
 from typing import Literal, get_args, List, Tuple, Optional
-from autograd.core import Diffable, Tensor, BackwardOp, AccumulateGrad, AddMMBackwards
+from autograd.core import Diffable, Tensor, BackwardOp, AccumulateGrad, MMBackwards, AddMMBackwards
 
 INITIALIZERS = Literal["zero", "normal", "xavier", "kaiming", "xavier uniform", "kaiming uniform"]
 
@@ -72,10 +72,16 @@ class Linear(Diffable):
 
     def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
         x, y = inputs + outputs
-        y.grad_fn = AddMMBackwards(
-            [x.grad_fn, AccumulateGrad(self.w), AccumulateGrad(self.b)], 
-            x, self.w, self.b
-        )
+        if self.b is not None:
+            y.grad_fn = AddMMBackwards(
+                [x.grad_fn, AccumulateGrad(self.w), AccumulateGrad(self.b)], 
+                x, self.w, self.b
+            )
+        else:
+            y.grad_fn = MMBackwards(
+                [x.grad_fn, AccumulateGrad(self.w)], 
+                x, self.w
+            )
 
 class SwiGLU(Diffable):
     def __init__(self, model_dim: int, hidden_dim: Optional[int] = None, initializer: INITIALIZERS = "normal", **kwargs) -> None:
@@ -97,38 +103,51 @@ class SwiGLU(Diffable):
         """
         Forward pass for a dense layer! Refer to lecture slides for how this is computed.
         """
-        gate = x @ self.w_g
-        gate = 1 / (1 + np.exp(-1 * x))
-        gate = x * gate
-        value = x @ self.w_v
-        return (gate * value) @ self.w_d
+        self.cached_g = x @ self.w_g
+        sig = 1 / (1 + np.exp(-1 * self.cached_g))
+        gate = self.cached_g * sig
+        self.cached_v = x @ self.w_v
+        
+        return (gate * self.cached_v) @ self.w_d
 
     def _configure_backwards(self, inputs: List[Tensor], outputs: List[Tensor]):
         x, y = inputs + outputs
 
         y.grad_fn = SwiGLUBackward(
-            [[x.grad_fn], [AccumulateGrad(self.w), AccumulateGrad(self.b)]], 
-            x, self.w
+            [x.grad_fn, AccumulateGrad(self.w_g), AccumulateGrad(self.w_v), AccumulateGrad(self.w_d)], 
+            x, self.cached_g, self.cached_v, self.w_g, self.w_v, self.w_d
         )
 
 class SwiGLUBackward(BackwardOp):
-    def __init__(self, next_fns: List[BackwardOp], x: Tensor, w: Tensor):
+    def __init__(self, next_fns: List[BackwardOp], x, g, v, w_g, w_v, w_d):
         """
         """
         super().__init__(next_fns)
-        self._saved_x = x.copy()
-        self._saved_w = w.copy()
+        self._x = x
+        self._g = g
+        self._v = v
+        self._w_g = w_g 
+        self._w_v = w_v 
+        self._w_d = w_d
 
-    def input_grads(self):
-        return [Tensor(self._saved_w, name="LinearX_grad")]
-
-    def weight_grads(self):
+    def compose_grads(self, J = None):
         """
-        Lots of shortcuts here
-        Note that technically, the full form of dy/dw should have shape (N, out, in, out)
-        However, we can prove equivalence considering the diagonal format of 4D dy/dw
         """
-        w_grad = Tensor(self._saved_x, name="LinearW_grad")
-        b_grad = Tensor(np.ones((len(self._saved_x), 1)), name="LinearB_grad")
+        sig = 1 / (1 + np.exp(-1 * self._g))
+        gate = self._g * sig
 
-        return [w_grad, b_grad]
+        y = gate * self._v
+
+        wd_grad = self.right_compose(y.T, J)
+        dy = self.left_compose(self._w_d.T, J)
+
+        dgate = sig * (1 + self._g * (1 - sig))
+        dg = dy * self._v * dgate
+        wg_grad = self.right_compose(self._x.T, dg)
+        dx_g = self.left_compose(self._w_g.T, dg)
+        
+        dv = dy * gate
+        wv_grad = self.right_compose(self._x.T, dv)
+        dx_v = self.left_compose(self._w_v.T, dg)
+
+        return [dx_g + dx_v, wg_grad, wv_grad, wd_grad]

@@ -31,8 +31,8 @@ class MeanSquaredError(Loss):
 class MSEBackwards(BackwardOp):
     def __init__(self, next_fns: List[BackwardOp], y_true: Tensor, y_pred: Tensor):
         super().__init__(next_fns)
-        self._y_true = y_true.copy()
-        self._y_pred = y_pred.copy()
+        self._y_true = y_true
+        self._y_pred = y_pred
     
     def compose_grads(self, J = None):
         """
@@ -42,6 +42,9 @@ class MSEBackwards(BackwardOp):
         """
         grad = 2 * (self._y_pred - self._y_true) / np.prod(self._y_pred.shape)
         if J is not None: grad *= J
+
+        self._y_true = None
+        self._y_pred = None
         return [grad, -grad]
 
 
@@ -70,8 +73,8 @@ class CategoricalCrossEntropy(Loss):
 class CCEBackwards(BackwardOp):
     def __init__(self, next_fns: List[BackwardOp], y_true: Tensor, y_pred: Tensor, epsilon: float):
         super().__init__(next_fns)
-        self._y_true = y_true.copy()
-        self._y_pred = y_pred.copy()
+        self._y_true = y_true
+        self._y_pred = y_pred
         self.epsilon = epsilon
     
     def compose_grads(self, J = None):
@@ -88,4 +91,6 @@ class CCEBackwards(BackwardOp):
             pred_grad *= J
             true_grad *= J
 
+        self._y_true = None
+        self._y_pred = None
         return [pred_grad, true_grad]

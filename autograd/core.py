@@ -339,6 +339,8 @@ class BackwardOp(ABC):
         return j_comp
 
     def backprop(self, J: Optional[Tensor] = None):
+        if Tensor.debug_print: print(f"Composing Jacobians with {self.__class__.__name__}")
+
         grads = self.compose_grads(J)
         for next_fn, grad in zip(self.next_fns, grads):
             if next_fn is not None:
